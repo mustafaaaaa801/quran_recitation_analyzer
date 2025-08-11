@@ -1,0 +1,248 @@
+{% extends 'recitations/base.html' %}
+
+{% block title %}تلاوة جديدة - تحليل تلاوة القرآن الكريم{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-header">
+                    <h4 class="mb-0">
+                        <i class="fas fa-microphone me-2"></i>
+                        تسجيل تلاوة جديدة
+                    </h4>
+                </div>
+                <div class="card-body">
+                    <form id="recitationForm" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        
+                        <!-- اختيار السورة -->
+                        <div class="mb-4">
+                            <label for="surah" class="form-label">اختر السورة</label>
+                            <select class="form-select" id="surah" name="surah" required>
+                                <option value="">-- اختر السورة --</option>
+                                {% for surah in surahs %}
+                                    <option value="{{ surah.id }}" data-total-ayahs="{{ surah.total_ayahs }}">
+                                        {{ surah.number }}. {{ surah.name_arabic }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <!-- معلومات السورة -->
+                        <div id="surahInfo" class="alert alert-info d-none mb-4">
+                            <h6>معلومات السورة:</h6>
+                            <div id="surahDetails"></div>
+                        </div>
+
+                        <!-- نطاق الآيات -->
+                        <div class="row mb-4">
+                            <div class="col-md-6">
+                                <label for="ayah_start" class="form-label">من الآية</label>
+                                <input type="number" class="form-control" id="ayah_start" name="ayah_start" min="1" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="ayah_end" class="form-label">إلى الآية</label>
+                                <input type="number" class="form-control" id="ayah_end" name="ayah_end" min="1" required>
+                            </div>
+                        </div>
+
+                        <!-- اختيار القراءة -->
+                        <div class="mb-4">
+                            <label for="qiraat" class="form-label">القراءة</label>
+                            <select class="form-select" id="qiraat" name="qiraat" required>
+                                {% for value, display in qiraat_choices %}
+                                    <option value="{{ value }}" {% if value == 'hafs' %}selected{% endif %}>{{ display }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <!-- رفع الملف الصوتي -->
+                        <div class="mb-4">
+                            <label for="audio_file" class="form-label">ملف التلاوة الصوتي</label>
+                            <div class="upload-area" id="uploadArea">
+                                <i class="fas fa-cloud-upload-alt fa-3x text-muted mb-3"></i>
+                                <h5>اسحب الملف هنا أو انقر للاختيار</h5>
+                                <p class="text-muted">الصيغ المدعومة: MP3, WAV, M4A (حد أقصى 50 ميجابايت)</p>
+                                <input type="file" class="form-control d-none" id="audio_file" name="audio_file" accept="audio/*" required>
+                            </div>
+                            <div id="fileInfo" class="mt-2 d-none">
+                                <div class="alert alert-success">
+                                    <i class="fas fa-file-audio me-2"></i>
+                                    <span id="fileName"></span>
+                                    <button type="button" class="btn btn-sm btn-outline-danger float-end" id="removeFile">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- أزرار الإجراءات -->
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <a href="{% url 'dashboard' %}" class="btn btn-secondary me-md-2">
+                                <i class="fas fa-arrow-left me-2"></i>
+                                إلغاء
+                            </a>
+                            <button type="submit" class="btn btn-primary" id="submitBtn">
+                                <i class="fas fa-upload me-2"></i>
+                                رفع وتحليل التلاوة
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal للتقدم -->
+<div class="modal fade" id="progressModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-cog fa-spin me-2"></i>
+                    جاري معالجة التلاوة
+                </h5>
+            </div>
+            <div class="modal-body text-center">
+                <div class="progress mb-3">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%"></div>
+                </div>
+                <p class="mb-0">يرجى الانتظار، جاري تحليل التلاوة باستخدام الذكاء الاصطناعي...</p>
+                <small class="text-muted">قد تستغرق هذه العملية بضع دقائق</small>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function() {
+    // معالجة اختيار السورة
+    $('#surah').change(function() {
+        const surahId = $(this).val();
+        const selectedOption = $(this).find('option:selected');
+        const totalAyahs = selectedOption.data('total-ayahs');
+        
+        if (surahId) {
+            // إظهار معلومات السورة
+            $('#surahInfo').removeClass('d-none');
+            $('#surahDetails').html(`
+                <strong>اسم السورة:</strong> ${selectedOption.text()}<br>
+                <strong>عدد الآيات:</strong> ${totalAyahs} آية
+            `);
+            
+            // تحديث حدود الآيات
+            $('#ayah_start, #ayah_end').attr('max', totalAyahs);
+            $('#ayah_start').val(1);
+            $('#ayah_end').val(totalAyahs);
+        } else {
+            $('#surahInfo').addClass('d-none');
+            $('#ayah_start, #ayah_end').val('').removeAttr('max');
+        }
+    });
+
+    // معالجة رفع الملف
+    const uploadArea = $('#uploadArea');
+    const fileInput = $('#audio_file');
+    const fileInfo = $('#fileInfo');
+    const fileName = $('#fileName');
+
+    uploadArea.click(function() {
+        fileInput.click();
+    });
+
+    uploadArea.on('dragover', function(e) {
+        e.preventDefault();
+        $(this).addClass('dragover');
+    });
+
+    uploadArea.on('dragleave', function(e) {
+        e.preventDefault();
+        $(this).removeClass('dragover');
+    });
+
+    uploadArea.on('drop', function(e) {
+        e.preventDefault();
+        $(this).removeClass('dragover');
+        
+        const files = e.originalEvent.dataTransfer.files;
+        if (files.length > 0) {
+            fileInput[0].files = files;
+            showFileInfo(files[0]);
+        }
+    });
+
+    fileInput.change(function() {
+        if (this.files.length > 0) {
+            showFileInfo(this.files[0]);
+        }
+    });
+
+    function showFileInfo(file) {
+        fileName.text(file.name);
+        fileInfo.removeClass('d-none');
+        uploadArea.addClass('d-none');
+    }
+
+    $('#removeFile').click(function() {
+        fileInput.val('');
+        fileInfo.addClass('d-none');
+        uploadArea.removeClass('d-none');
+    });
+
+    // معالجة إرسال النموذج
+    $('#recitationForm').submit(function(e) {
+        e.preventDefault();
+        
+        const formData = new FormData(this);
+        
+        // إظهار modal التقدم
+        $('#progressModal').modal('show');
+        
+        // إرسال البيانات
+        $.ajax({
+            url: '{% url "upload_recitation" %}',
+            type: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            success: function(response) {
+                if (response.success) {
+                    // إخفاء modal التقدم
+                    $('#progressModal').modal('hide');
+                    
+                    // إظهار رسالة نجاح
+                    alert('تم رفع التلاوة بنجاح! سيتم تحويلك إلى صفحة النتائج.');
+                    
+                    // التحويل إلى صفحة التفاصيل
+                    window.location.href = `/recitation/${response.recitation_id}/`;
+                } else {
+                    $('#progressModal').modal('hide');
+                    alert('حدث خطأ: ' + response.message);
+                }
+            },
+            error: function(xhr) {
+                $('#progressModal').modal('hide');
+                const response = JSON.parse(xhr.responseText);
+                alert('حدث خطأ: ' + response.error);
+            }
+        });
+    });
+
+    // التحقق من صحة نطاق الآيات
+    $('#ayah_start, #ayah_end').on('input', function() {
+        const start = parseInt($('#ayah_start').val());
+        const end = parseInt($('#ayah_end').val());
+        
+        if (start && end && start > end) {
+            $('#ayah_end').val(start);
+        }
+    });
+});
+</script>
+{% endblock %}
+
